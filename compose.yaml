@@ -1,0 +1,15 @@
+name: couponbench-192
+services:
+  workbench:
+    build: .
+    image: couponbench-inspection:192
+    init: true
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${COUPONBENCH_PORT:-8273}:8080"
+    environment:
+      COUPONBENCH_DATA: /data
+    volumes:
+      - survey-evidence:/data
+volumes:
+  survey-evidence:
