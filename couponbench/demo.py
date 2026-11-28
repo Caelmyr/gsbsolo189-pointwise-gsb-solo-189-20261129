@@ -31,6 +31,12 @@ def coupon_photo(index):
         chart[(x == col) & (y == row)] = [value, 54, 67]
     dark = (x - 79) ** 2 + (y - 188) ** 2 < 70
     chart[dark] = [64, 65, 58]
+    if index == 3:
+        # A clean light square finish patch with every corner and side midpoint
+        # supported, so the orientation dot ledger can read all eight fixed sites.
+        patch = (x >= 96) & (x <= 246) & (y >= 92) & (y <= 242)
+        chart[patch] = [214, 212, 198]
+        chart[patch] += (1.4 * np.sin(x / 9) + 1.1 * np.cos(y / 11))[patch, None]
     for col, color in ((76, [53, 101, 152]), (387, [163, 91, 61]), (409, [101, 140, 114])):
         chart[(abs(x - col) < 8) & (y >= 52) & (y <= 61)] = color
     result = Image.fromarray(np.rint(chart.clip(0, 255)).astype(np.uint8))

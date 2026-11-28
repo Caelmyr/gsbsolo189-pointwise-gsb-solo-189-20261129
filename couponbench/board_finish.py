@@ -2,6 +2,7 @@
 import numpy as np
 from scipy.ndimage import label
 
+from . import orientation_marks as marks
 from .colour import luminance_from_frame,rgb_lab
 from .cover import share,summaries
 from .spatial import read_polygon
@@ -11,6 +12,10 @@ from .values import InputError,integer,rounded,value_range
 
 def limit(options):
     return value_range(options.get("finish_light_floor",.48),"Bright coupon finish light",0.,1.)
+
+
+def dark_limit(options):
+    return value_range(options.get("dark_floor",.23),"Original upper dark mark light",0.,1.)
 
 
 def patch_summary(lux,valid,scope,cutoff):
@@ -40,16 +45,155 @@ def stock_patch(frame,options,bounds,title,save=False):
 
 
 def finish_ledger(frame,options):
-    return stock_patch(frame,options,box_for(frame,options),"Coupon finish ledger",True)
+    report,arrays=stock_patch(frame,options,box_for(frame,options),"Coupon finish ledger",True)
+    _attach_orientation_ledger(frame,options,report,arrays)
+    return report,arrays
 
 
 def finish_repeat(frame,options):
     guide=options.get("finish_finding")
     if guide is None:
-        return stock_patch(frame,options,box_for(frame,options),"Coupon finish repeat")
+        report,arrays=stock_patch(frame,options,box_for(frame,options),"Coupon finish repeat")
+        return report,arrays
     if guide.get("grid")!=list(frame.shape) or guide.get("orientation")!=frame.metadata.orientation:
         raise InputError("Measure the same original coupon finish grid.")
-    return stock_patch(frame,guide,checked_box(frame,guide.get("bounds_xyxy")),"Coupon finish repeat")
+    bounds=checked_box(frame,guide.get("bounds_xyxy"))
+    report,arrays=stock_patch(frame,guide,bounds,"Coupon finish repeat")
+    if guide.get("orientation_marks"):
+        _attach_orientation_repeat(frame,guide,report,arrays,bounds)
+    return report,arrays
+
+
+def _site_pixel_rows(frame,bounds):
+    positions=marks.eight_site_positions(bounds)
+    return marks.site_pixels(positions,frame.shape)
+
+
+def _site_readings(frame,light,bounds,cutoff):
+    pixels=_site_pixel_rows(frame,bounds)
+    return [
+        marks.read_site(frame,light,index,col,row,cutoff)
+        for index,(col,row) in enumerate(pixels)
+    ]
+
+
+def _mark_planes(frame,site_rows):
+    """Boolean planes for the eight fixed reading sites.
+
+    Only physically observed pixels enter ``support``/``selection``; a site the
+    independent photo did not capture stays unsupported and is flagged uncertain.
+    """
+    observed=np.zeros(frame.shape,dtype=bool)
+    dark=np.zeros(frame.shape,dtype=bool)
+    unsupported=np.zeros(frame.shape,dtype=bool)
+    for row in site_rows:
+        y,x=row["y"],row["x"]
+        if row["observed"]:
+            observed[y,x]=True
+            if row["reading"]=="dark":
+                dark[y,x]=True
+        else:
+            unsupported[y,x]=True
+    return observed,dark,unsupported
+
+
+def _attach_orientation_ledger(frame,options,report,arrays):
+    """Record the adopted dot plan and read the eight fixed sites on the original patch.
+
+    The unmarked coupon finish is light everywhere, so the ledger also confirms each
+    chosen dot site is available before a dot hides that original coating.
+    """
+    bounds=report["guidance"]["bounds_xyxy"]
+    cutoff_dark=dark_limit(options)
+    light,valid=luminance_from_frame(frame)
+    site_rows=_site_readings(frame,light,bounds,cutoff_dark)
+    unavailable=[row["site"] for row in site_rows if not row["observed"]]
+    if unavailable:
+        raise InputError("Photograph all eight fixed reading sites before saving the dot plan.")
+    preexisting=[row["site"] for row in site_rows if row["reading"]=="dark"]
+    if preexisting:
+        raise InputError("The original finish must read light at every site before dots are applied.")
+    pixels=[(row["x"],row["y"]) for row in site_rows]
+    decision=marks.decode_orientation(site_rows)
+    guidance=report["guidance"]
+    guidance["orientation_marks"]={
+        "schema":marks.MARK_SCHEMA,
+        "dark_floor":cutoff_dark,
+        "reference_dot_sites":list(marks.REFERENCE_DOT_SITES),
+        "site_pixels":pixels,
+        "orientation_patterns":decision["orientation_patterns"],
+    }
+    report["orientation_marks"]={
+        **{key:decision[key] for key in ("schema","reference_dot_sites","site_layout",
+                                         "orientation_patterns","site_readings","decision")},
+        "adopted_plan":{
+            "dot_count":len(marks.REFERENCE_DOT_SITES),
+            "dots":[
+                {"site":site,"position":marks.SITE_NAMES[site],
+                 "kind":"corner" if site in marks.CORNER_SITES else "edge midpoint","x":pixels[site][0],"y":pixels[site][1]}
+                for site in marks.REFERENCE_DOT_SITES
+            ],
+            "corner_inspection_sites_kept_light":[
+                marks.SITE_NAMES[site] for site in marks.CORNER_SITES
+                if site not in marks.REFERENCE_DOT_SITES
+            ],
+            "edge_midpoint_sites_kept_light":[
+                marks.SITE_NAMES[site] for site in marks.EDGE_SITES
+                if site not in marks.REFERENCE_DOT_SITES
+            ],
+            "intact_recognises_four_orientations":True,
+            "single_dot_loss_still_unique":True,
+        },
+        "legend":"Two dots (one corner, one non-adjacent side midpoint) name a unique orientation even after one dot wears away.",
+    }
+    report["decision"]={"usable":True,"reason":"The adopted two-dot plan is saved against an unmarked light finish."}
+    observed,dark,unsupported=_mark_planes(frame,site_rows)
+    planned=np.zeros(frame.shape,dtype=bool)
+    for site in marks.REFERENCE_DOT_SITES:
+        row=site_rows[site]
+        planned[row["y"],row["x"]]=True
+    arrays["support"]=arrays["support"]|observed
+    arrays["selection"]=arrays.get("selection",np.zeros(frame.shape,dtype=bool))|observed
+    arrays["planned_dots"]=planned
+    arrays["uncertain"]=arrays.get("uncertain",np.zeros(frame.shape,dtype=bool))|unsupported
+    report["statistics"].update({
+        "orientation_sites":8,"orientation_sites_observed":sum(row["observed"] for row in site_rows),
+        "orientation_dots_planned":len(marks.REFERENCE_DOT_SITES),
+        "corner_sites_reserved_original":sum(
+            site not in marks.REFERENCE_DOT_SITES for site in marks.CORNER_SITES),
+    })
+
+
+def _attach_orientation_repeat(frame,guide,report,arrays,bounds):
+    """Read the eight sites on an independent photo and decode the still-possible turns."""
+    plan=guide["orientation_marks"]
+    cutoff_dark=dark_limit(plan)
+    light,_=luminance_from_frame(frame)
+    saved_pixels=[tuple(pair) for pair in plan["site_pixels"]]
+    actual=_site_pixel_rows(frame,bounds)
+    if [tuple(pair) for pair in actual]!=saved_pixels:
+        raise InputError("The repeat reading sites no longer match the saved coupon frame.")
+    site_rows=[
+        marks.read_site(frame,light,index,col,row,cutoff_dark)
+        for index,(col,row) in enumerate(actual)
+    ]
+    decision=marks.decode_orientation(site_rows)
+    report["orientation_marks"]=decision
+    # Surface the decision at report top level so the shared review gate applies unchanged.
+    report["decision"]=decision["decision"]
+    observed,dark,unsupported=_mark_planes(frame,site_rows)
+    arrays["support"]=arrays["support"]|observed
+    arrays["selection"]=arrays.get("selection",np.zeros(frame.shape,dtype=bool))|dark
+    arrays["uncertain"]=arrays.get("uncertain",np.zeros(frame.shape,dtype=bool))|unsupported
+    report["statistics"].update({
+        "orientation_sites":8,
+        "orientation_sites_observed":sum(row["observed"] for row in site_rows),
+        "orientation_sites_unobserved":sum(row["reading"]=="unobserved" for row in site_rows),
+        "dark_dots_observed":sum(row["reading"]=="dark" for row in site_rows),
+        "possible_orientation_count":len(decision["possible_orientations"]),
+        "orientation_confirmed":int(decision["decision"]["usable"]),
+        "orientation_mismatch":int(decision["mismatch"]),
+    })
 
 
 def finish_bands(frame,options):

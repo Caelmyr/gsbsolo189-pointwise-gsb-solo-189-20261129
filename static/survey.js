@@ -288,8 +288,8 @@ function updateFields() {
     "resistor-ledger":"Mark the coupon sheet and list the fixed resistor label sites.",
     "meter-load":"Open the independent load trial and select an actual saved resistor coupon for its code positions.",
     "meter-row":"Mark two ends of an original meter code row.",
-    "finish-ledger":"Mark two corners of the original coating patch.",
-    "finish-repeat":"Choose a saved coupon finish patch or mark another area.",
+    "finish-ledger":"Mark two corners of the original coating patch; the eight fixed sites are read and the two-dot orientation plan is saved.",
+    "finish-repeat":"Choose the saved coupon finish plan, then read an independent photo of the rotated coupon.",
   }[operation()] || instructions[tool.drawing];
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
@@ -354,7 +354,9 @@ const savedInput = {
   "meter-load": {source:"resistor-ledger", parameter:"coupon_finding", label:"Saved resistor coupon",
     readout:guide => "Seat " + (guide.selected_seat === 1 ? "A" : "B") + " · " + guide.bounds_xyxy.join(", ")},
   "finish-repeat": {source:"finish-ledger", parameter:"finish_finding", label:"Saved coupon finish",
-    readout:guide => guide.bounds_xyxy.join(", ")},
+    readout:guide => guide.orientation_marks
+      ? "Orientation dots " + guide.orientation_marks.reference_dot_sites.join(", ") + " · " + guide.bounds_xyxy.join(", ")
+      : guide.bounds_xyxy.join(", ")},
 };
 
 function updateSavedOriginalField() {
