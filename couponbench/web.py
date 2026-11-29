@@ -10,7 +10,7 @@ from flask import Flask, g, jsonify, make_response, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from .archive import create_exchange, public_check, verify_exchange
-from .demo import TRAINING_LABEL, TRAINING_SOURCE, survey_frames
+from .demo import TRAINING_LABEL, TRAINING_SOURCE, survey_frames, topcoat_workspace
 from .export import capture_uploads, encoded_csv, fields_for, graphic, grid_csv
 from .frame import Scene, from_upload
 from .fieldreport import field_sheets
@@ -123,6 +123,10 @@ def create_app(data_root=None):
     def demo():
         workspace = store.create_demo(TRAINING_SOURCE, TRAINING_LABEL, "Procedural aperture portraits and actual balance-proof witness photographs", survey_frames())
         return jsonify(workspace)
+
+    @app.post("/api/workspaces/topcoat-demo")
+    def topcoat_demo():
+        return jsonify(topcoat_workspace(store)), 201
 
     @app.get("/api/workspaces/<workspace_id>")
     def workspace_read(workspace_id):

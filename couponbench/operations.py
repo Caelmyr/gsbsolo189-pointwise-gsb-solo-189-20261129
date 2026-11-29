@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, coupon_meter, board_finish, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, coupon_meter, board_finish, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, topcoat, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -49,6 +49,11 @@ TOOLS = OrderedDict([
                                   {"cell_px":14}, "selection", "Lab lightness")),
     ("finish-change", Operation("Paired coupon finish change", "Board finish", 2, 2, "polygon", board_finish.finish_change,
                                    {"finish_change_limit":.09}, "selection", "linear light difference")),
+    ("topcoat-plan", Operation("Clear topcoat brush order", "Board finish", 1, 1, "polygon", topcoat.topcoat_plan,
+                                  {"cell_px":14,"minimum_sites":4,"coat_cells":4,"interval_width":2.0,
+                                   "delivery_floor":1.0,"reading_error":.5}, "selection", "L*")),
+    ("topcoat-check", Operation("Clear topcoat repeat verification", "Board finish", 2, 2, "none", topcoat.topcoat_check,
+                                   {}, "selection", "L* difference")),
     ("transect", Operation("Cross-boundary profile", "Inspection scan", 1, 1, "line", transects.transect,
                           {"spacing_mm": .012, "half_width_mm": .024, "blue_trace_threshold": .02, "min_change": .019}, "edge", "relative cue")),
     ("boundary-compare", Operation("Compare boundary transects", "Inspection scan", 2, 2, "line", transects.boundary_difference,

@@ -17,6 +17,18 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Copper tone colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_blue_trace_cue:"Maximum blue trace cue",
+  cell_px:"Finish cell size (px)", minimum_sites:"Minimum measured sites per cell",
+  coat_cells:"Cells the mixed topcoat covers", interval_width:"Required net-lift interval width (L*)",
+  delivery_floor:"Net-lift delivery floor (L*)", reading_error:"Per-cell reading error (L*)",
+};
+const topcoatExample = {
+  cell_px: 24, coat_cells: 4, interval_width: 2.0, delivery_floor: 0.0, reading_error: 0.3,
+  pull_pairs: [["4,0","4,1"], ["0,5","0,6"]],
+  fixtures: [
+    {name:"Jig A", cells:["2,2","2,3","3,2","3,3","1,2","1,3"]},
+    {name:"Jig B", cells:["2,2","2,3","3,2","3,3","2,4","3,4"]},
+    {name:"Jig C", cells:["2,2","2,3","3,2","3,3","4,2","4,3"]},
+  ],
 };
 const palettes = {
   relief:"linear-gradient(90deg,#1a2632,#315856,#769071,#d2bd83,#fcf0ca)",
@@ -304,6 +316,8 @@ function updateFields() {
     "meter-row":{points:[[116,161],[355,161]],row:161},
     "finish-ledger":{points:[[286,67],[398,97]]},
     "finish-repeat":{points:[[286,67],[398,97]]},
+    "topcoat-plan": topcoatExample,
+    "topcoat-check": {},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
   configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
@@ -355,6 +369,8 @@ const savedInput = {
     readout:guide => "Seat " + (guide.selected_seat === 1 ? "A" : "B") + " · " + guide.bounds_xyxy.join(", ")},
   "finish-repeat": {source:"finish-ledger", parameter:"finish_finding", label:"Saved coupon finish",
     readout:guide => guide.bounds_xyxy.join(", ")},
+  "topcoat-check": {source:"topcoat-plan", parameter:"topcoat_plan", pairOriginal:true, label:"Saved topcoat brush order",
+    readout:guide => guide.coated_cells.length + " coated · " + guide.fixtures.length + " fixtures · floor " + guide.delivery_floor},
 };
 
 function updateSavedOriginalField() {
@@ -402,7 +418,7 @@ function inputForMeasurement(save) {
     params[input.dataset.parameter] = input.type === "number" ? Number(input.value) : input.value;
   }
   const custom = element("advanced").value.trim();
-  if (custom || ["overlap","classify","scale"].includes(operation())) {
+  if (custom || ["overlap","classify","scale","topcoat-plan","topcoat-check"].includes(operation())) {
     const advanced = JSON.parse(custom || element("advanced").placeholder);
     if (!advanced || typeof advanced !== "object" || Array.isArray(advanced)) throw new Error("Advanced parameters must be a JSON object.");
     Object.assign(params, advanced);
@@ -621,6 +637,13 @@ click("open-demo",async () => {
   await listSurveys();
   await loadSurvey(survey.id);
   notice("Demo strip ready.");
+});
+click("open-topcoat-demo",async () => {
+  notice("Opening the topcoat panel…");
+  const survey = await fetchJSON("/api/workspaces/topcoat-demo",json({}));
+  await listSurveys();
+  await loadSurvey(survey.id);
+  notice("Topcoat panel ready. Choose Clear topcoat brush order and load the exercise positions.");
 });
 click("new-survey",() => element("survey-dialog").showModal());
 click("upload-capture",() => element("upload-dialog").showModal());
